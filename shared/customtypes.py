@@ -15,6 +15,49 @@ class Error:
     def from_error(cls, error):
         return cls(message=str(error))
 
+@dataclass(frozen=True)
+class ValueProcessingError:
+    """
+    Processing error indicating that a field value failed during processing
+    (not validation), carrying a structured cause instead of a baked string.
+
+    The `name` attribute uses dotted/indexed path notation (same convention as
+    the ValueErr variants in shared/validation.py), e.g. "projection" or
+    "input_data[0].projection". The `cause` preserves the originating Error
+    object for debugging and error reporting.
+
+    This is a processing error, NOT a validation error: it stays out of the
+    ValueErr union, `format_value_errors`, and the module-level `with_prefix`
+    annotation in shared/validation.py. Those keep their narrow signatures;
+    `with_prefix` works with this type via duck typing (`err.with_prefix`).
+
+    Use `with_prefix(prefix)` to prepend a prefix to the field name, joining
+    with a dot separator (same convention as the ValueErr variants).
+
+    Immutability:
+        - Instances are frozen (immutable). `with_prefix` returns a new instance.
+        - Safe to share across validation/processing contexts.
+
+    Examples:
+        >>> ValueProcessingError("projection", Error("boom")).with_prefix("input_data[0]")
+        ValueProcessingError(name='input_data[0].projection', cause=Error(message='boom'))
+    """
+
+    name: str
+    cause: Error
+
+    def with_prefix(self, prefix: str) -> 'ValueProcessingError':
+        """
+        Prepend a prefix to this error's field name, joined by a dot.
+
+        The `cause` is preserved unchanged in the new instance.
+
+        Returns:
+            A new ValueProcessingError with name formatted as
+            "{prefix}.{self.name}" and the same `cause` as the original.
+        """
+        return ValueProcessingError(name=f"{prefix}.{self.name}", cause=self.cause)
+
 class IdValue(str):
     _length: int = 8
     def __new__(cls, value):
