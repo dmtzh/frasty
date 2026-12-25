@@ -1,5 +1,13 @@
-from shared.customtypes import Error, ValueProcessingError
+from dataclasses import dataclass
+
+from shared.customtypes import Error, ValueProcessingError, format_value_processing_errors
 from shared.validation import with_prefix
+
+
+@dataclass(frozen=True)
+class ProjectionError(Error):
+    """Mirror of customactions' ProjectionError: an Error subclass with no extra fields."""
+    pass
 
 
 class TestValueProcessingErrorConstruction:
@@ -45,6 +53,30 @@ class TestValueProcessingErrorWithPrefix:
         prefixed = err.with_prefix("input_data[0]")
         assert prefixed is not err
         assert err.name == "projection"
+
+
+class TestFormatValueProcessingErrors:
+    """Unit tests for the module-level format_value_processing_errors formatter."""
+
+    def test_exact_output(self):
+        """Output is pinned exactly: "'{name}' processing failed: {cause.message}"."""
+        err = ValueProcessingError("projection", Error("boom"))
+        assert format_value_processing_errors((err,)) == "'projection' processing failed: boom"
+
+    def test_prefixed_name(self):
+        """A prefixed name is rendered as-is inside the quotes."""
+        err = ValueProcessingError("input_data[0].projection", Error("field missing"))
+        assert format_value_processing_errors((err,)) == (
+            "'input_data[0].projection' processing failed: field missing"
+        )
+
+    def test_projection_error_cause_reads_message_not_repr(self):
+        """An Error-subclass cause (ProjectionError) renders its message, not its repr."""
+        err = ValueProcessingError("projection", ProjectionError("projection returned None"))
+        assert format_value_processing_errors((err,)) == (
+            "'projection' processing failed: projection returned None"
+        )
+        assert "ProjectionError(" not in format_value_processing_errors((err,))
 
 
 class TestValueProcessingErrorEquality:

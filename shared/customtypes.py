@@ -58,6 +58,34 @@ class ValueProcessingError:
         """
         return ValueProcessingError(name=f"{prefix}.{self.name}", cause=self.cause)
 
+def format_value_processing_errors(errors: tuple[ValueProcessingError, ...]) -> str:
+    """
+    Format a tuple of typed value processing errors into a human-readable string.
+
+    Converts type-safe ValueProcessingError instances into the standard string
+    representation expected by the pipeline core (CompletedWith.Error).
+
+    Canonical format: "'{name}' processing failed: {cause.message}".
+    The cause's `message` attribute is read directly (not its repr), so no
+    nested repr appears even when the cause is an Error subclass such as
+    ProjectionError.
+
+    Args:
+        errors: Tuple of ValueProcessingError instances to format.
+
+    Returns:
+        Comma-separated string of formatted error messages.
+
+    Examples:
+        >>> format_value_processing_errors((ValueProcessingError("projection", Error("boom")),))
+        "'projection' processing failed: boom"
+    """
+
+    def _format_single_value_error(err: ValueProcessingError) -> str:
+        return f"'{err.name}' processing failed: {err.cause.message}"
+
+    return ", ".join(_format_single_value_error(e) for e in errors)
+
 class IdValue(str):
     _length: int = 8
     def __new__(cls, value):
