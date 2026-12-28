@@ -19,12 +19,15 @@ class Error:
 class ValueProcessingError:
     """
     Processing error indicating that a field value failed during processing
-    (not validation), carrying a structured cause instead of a baked string.
+    (not validation), carrying the input value, the operation attempted, and a
+    structured cause instead of a baked string.
 
     The `name` attribute uses dotted/indexed path notation (same convention as
     the ValueErr variants in shared/validation.py), e.g. "projection" or
-    "input_data[0].projection". The `cause` preserves the originating Error
-    object for debugging and error reporting.
+    "input_data[0].projection". The `value` is the input being processed (the
+    "what"), the `operation` is the operation attempted on it (the "how", e.g.
+    a JMESPath expression), and the `cause` preserves the originating Error
+    object for debugging and error reporting (the "why").
 
     This is a processing error, NOT a validation error: it stays out of the
     ValueErr union, `format_value_errors`, and the module-level `with_prefix`
@@ -39,24 +42,34 @@ class ValueProcessingError:
         - Safe to share across validation/processing contexts.
 
     Examples:
-        >>> ValueProcessingError("projection", Error("boom")).with_prefix("input_data[0]")
-        ValueProcessingError(name='input_data[0].projection', cause=Error(message='boom'))
+        >>> err = ValueProcessingError("projection", {"id": "1"}, "user.id", Error("boom"))
+        >>> err.with_prefix("input_data[0]")
+        ValueProcessingError(name='input_data[0].projection', value={'id': '1'}, operation='user.id', cause=Error(message='boom'))
     """
 
     name: str
+    value: Any
+    operation: str
     cause: Error
 
     def with_prefix(self, prefix: str) -> 'ValueProcessingError':
         """
         Prepend a prefix to this error's field name, joined by a dot.
 
-        The `cause` is preserved unchanged in the new instance.
+        The `value`, `operation`, and `cause` are preserved unchanged in the
+        new instance.
 
         Returns:
             A new ValueProcessingError with name formatted as
-            "{prefix}.{self.name}" and the same `cause` as the original.
+            "{prefix}.{self.name}" and the same `value`, `operation`, and
+            `cause` as the original.
         """
-        return ValueProcessingError(name=f"{prefix}.{self.name}", cause=self.cause)
+        return ValueProcessingError(
+            name=f"{prefix}.{self.name}",
+            value=self.value,
+            operation=self.operation,
+            cause=self.cause,
+        )
 
 def format_value_processing_errors(errors: tuple[ValueProcessingError, ...]) -> str:
     """
@@ -65,10 +78,11 @@ def format_value_processing_errors(errors: tuple[ValueProcessingError, ...]) -> 
     Converts type-safe ValueProcessingError instances into the standard string
     representation expected by the pipeline core (CompletedWith.Error).
 
-    Canonical format: "'{name}' processing failed: {cause.message}".
+    Canonical format:
+    "'{name}' processing failed: {cause.message} (value: {value!r}, operation: {operation})".
     The cause's `message` attribute is read directly (not its repr), so no
     nested repr appears even when the cause is an Error subclass such as
-    ProjectionError.
+    ProjectionError. The `value` is rendered with repr; the `operation` as-is.
 
     Args:
         errors: Tuple of ValueProcessingError instances to format.
@@ -77,14 +91,17 @@ def format_value_processing_errors(errors: tuple[ValueProcessingError, ...]) -> 
         Comma-separated string of formatted error messages.
 
     Examples:
-        >>> format_value_processing_errors((ValueProcessingError("projection", Error("boom")),))
-        "'projection' processing failed: boom"
+        >>> format_value_processing_errors((ValueProcessingError("projection", {"id": "1"}, "user.id", Error("boom")),))
+        "'projection' processing failed: boom (value: {'id': '1'}, operation: user.id)"
     """
 
-    def _format_single_value_error(err: ValueProcessingError) -> str:
-        return f"'{err.name}' processing failed: {err.cause.message}"
+    def _format_single_processing_error(err: ValueProcessingError) -> str:
+        return (
+            f"'{err.name}' processing failed: {err.cause.message}"
+            f" (value: {err.value!r}, operation: {err.operation})"
+        )
 
-    return ", ".join(_format_single_value_error(e) for e in errors)
+    return ", ".join(_format_single_processing_error(e) for e in errors)
 
 class IdValue(str):
     _length: int = 8
